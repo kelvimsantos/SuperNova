@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF, useTexture } from '@react-three/drei';
 import { createCanopyMaterial, modifyMaterialForShadows, updateCanopyUniforms } from './fluffyShaders';
+import { createCanopyMaterialTSL } from './fluffyShadersTSL';
+import useGameStore from '../../hooks/useGameStore';
 
 useGLTF.preload('models/fluffytree.glb');
 
@@ -12,6 +14,7 @@ useGLTF.preload('models/fluffytree.glb');
 // exportada (mesmo comportamento do editor).
 const FluffyTreeItem = ({ tree, canopyTexture }) => {
   const { scene } = useGLTF('models/fluffytree.glb');
+  const isWebGPU = useGameStore((s) => s.effectiveRendererMode) === 'webgpu';
 
   const [meshes, setMeshes] = useState([]);
   const [baseY, setBaseY] = useState(0);
@@ -33,7 +36,9 @@ const FluffyTreeItem = ({ tree, canopyTexture }) => {
         const box = new THREE.Box3().setFromObject(o);
         const localCenter = box.getCenter(new THREE.Vector3());
         const worldCenter = localCenter.clone().add(treeWorldPos);
-        const mat = createCanopyMaterial({ alphaMap: canopyTexture, treeCenter: worldCenter });
+        const mat = isWebGPU
+          ? createCanopyMaterialTSL({ alphaMap: canopyTexture, treeCenter: worldCenter })
+          : createCanopyMaterial({ alphaMap: canopyTexture, treeCenter: worldCenter });
         o.material = mat;
         o.userData.shadowRadius = 22;
         created.push(o);
@@ -57,7 +62,7 @@ const FluffyTreeItem = ({ tree, canopyTexture }) => {
         if (o.material) o.material.dispose();
       });
     };
-  }, [scene, canopyTexture, tree.position, tree.id]);
+  }, [scene, canopyTexture, tree.position, tree.id, isWebGPU]);
 
   if (meshes.length === 0) return null;
 
