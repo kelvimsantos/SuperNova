@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import {
-  MeshLambertNodeMaterial,
+  MeshBasicNodeMaterial,
   cameraPosition,
-  cameraViewMatrix,
   distance,
   dot,
   float,
@@ -29,7 +28,10 @@ const WIND_DIRECTION = new THREE.Vector3(1, 0, 1).normalize();
 export const createCanopyMaterialTSL = ({ alphaMap, treeCenter }) => {
   const u = canopySharedUniforms;
 
-  const material = new MeshLambertNodeMaterial({
+  // Unlit de propósito: o efeito original é um gradiente autorado, e a
+  // iluminação do Lambert (normal fixa + shadow map) produzia bandas escuras
+  // na copa. Sem luz, o gradiente sai exatamente como foi configurado.
+  const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
     alphaTest: 0.5,
     transparent: false,
@@ -83,9 +85,6 @@ export const createCanopyMaterialTSL = ({ alphaMap, treeCenter }) => {
   material.colorNode = gradientColor;
   // NodeMaterial não aplica alphaMap sozinho; o canal usado é o verde
   material.opacityNode = texture(alphaMap, uv()).g;
-
-  // Copa iluminada como volume (normal fixa para cima em espaço de view)
-  material.normalNode = normalize(cameraViewMatrix.mul(vec4(vec3(0, 1, 0), 0)).xyz);
 
   return material;
 };
