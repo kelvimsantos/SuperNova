@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {
-  MeshBasicNodeMaterial,
+  MeshLambertNodeMaterial,
   cameraPosition,
+  cameraViewMatrix,
   distance,
   dot,
   float,
@@ -28,10 +29,8 @@ const WIND_DIRECTION = new THREE.Vector3(1, 0, 1).normalize();
 export const createCanopyMaterialTSL = ({ alphaMap, treeCenter }) => {
   const u = canopySharedUniforms;
 
-  // Unlit de propósito: o efeito original é um gradiente autorado, e a
-  // iluminação do Lambert (normal fixa + shadow map) produzia bandas escuras
-  // na copa. Sem luz, o gradiente sai exatamente como foi configurado.
-  const material = new MeshBasicNodeMaterial({
+  // Mesmo modelo do original: Lambert com a normal fixa em view-up.
+  const material = new MeshLambertNodeMaterial({
     side: THREE.DoubleSide,
     alphaTest: 0.5,
     transparent: false,
@@ -54,6 +53,7 @@ export const createCanopyMaterialTSL = ({ alphaMap, treeCenter }) => {
   const uHighlightColor = uniform(u.uHighlightColor);
   const uHighlightStart = uniform(u.uHighlightStart);
   const uHighlightEnd = uniform(u.uHighlightEnd);
+  const uLeafShadowDarkness = uniform(u.uLeafShadowDarkness);
 
   // Vento por vértice, com LOD por distância da câmera (cnoise é caro)
   const time = uTime.mul(uWindSpeed);
@@ -82,9 +82,19 @@ export const createCanopyMaterialTSL = ({ alphaMap, treeCenter }) => {
     smoothstep(uHighlightStart, uHighlightEnd, lightAlignment),
   );
 
-  material.colorNode = gradientColor;
+  // O GLSL somava a sombra do shadow map com raio 22 (PCF largo). O backend
+  // WebGPU ignora shadow.radius, então a sombra sai dura e preta. A divisão
+  // entre difusa e emissiva devolve o piso de uLeafShadowDarkness na sombra:
+  // com luz cheia a soma é 1, na sombra sobra só o piso.
+  const lit = float(1).sub(uLeafShadowDarkness);
+
+  material.colorNode = gradientColor.mul(lit);
+  material.emissiveNode = gradientColor.mul(uLeafShadowDarkness);
   // NodeMaterial não aplica alphaMap sozinho; o canal usado é o verde
   material.opacityNode = texture(alphaMap, uv()).g;
+
+  // Copa iluminada como volume (normal fixa para cima em espaço de view)
+  material.normalNode = normalize(cameraViewMatrix.mul(vec4(vec3(0, 1, 0), 0)).xyz);
 
   return material;
 };
