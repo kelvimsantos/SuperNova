@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import useGameStore from '../../hooks/useGameStore';
+import { detectWebGPU } from '../rendering/RendererMode';
 
 const GRAPHICS_DEFAULTS = {
+  rendererMode: 'webgl',
   waterMode: 'light',
   volumetricClouds: false,
   grass: false,
@@ -25,9 +27,27 @@ export function GraphicsSettings({ onClose, onApply }) {
 
   const [settings, setSettings] = useState(() => ({ ...GRAPHICS_DEFAULTS, ...graphicsSettings }));
 
+  // Status de suporte a WebGPU neste navegador/dispositivo.
+  const [webgpuStatus, setWebgpuStatus] = useState({ status: 'checking', reason: '' });
+
   useEffect(() => {
     setSettings((prev) => ({ ...prev, ...graphicsSettings }));
   }, [graphicsSettings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    detectWebGPU().then((result) => {
+      if (cancelled) return;
+      setWebgpuStatus(
+        result.supported
+          ? { status: 'available', reason: '' }
+          : { status: 'unavailable', reason: result.reason }
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const updateSetting = (key, value) => {
     setSettings((prev) => {
@@ -47,10 +67,33 @@ export function GraphicsSettings({ onClose, onApply }) {
   const handleDefaults = () => {
     setSettings(GRAPHICS_DEFAULTS);
     setWaterMode('light');
+    Object.entries(GRAPHICS_DEFAULTS).forEach(([key, value]) => updateGraphicsSetting(key, value));
     localStorage.setItem('graphicsSettings', JSON.stringify(GRAPHICS_DEFAULTS));
   };
 
+  const webgpuDesc =
+    webgpuStatus.status === 'available'
+      ? 'Disponível neste navegador'
+      : webgpuStatus.status === 'unavailable'
+        ? `Indisponível: ${webgpuStatus.reason}`
+        : 'Verificando suporte...';
+
   const sections = [
+    {
+      title: '🚀 Renderização',
+      options: [
+        {
+          key: 'rendererMode',
+          label: 'Modo de Renderização',
+          type: 'select',
+          desc: webgpuDesc,
+          options: [
+            { value: 'webgl', label: 'WebGL (Compatível)' },
+            { value: 'webgpu', label: 'WebGPU (Experimental)' },
+          ],
+        },
+      ],
+    },
     {
       title: '🎨 Qualidade Geral',
       options: [
@@ -254,6 +297,8 @@ export function GraphicsSettings({ onClose, onApply }) {
 
         <p style={{ marginTop: 20, fontSize: 11, color: '#666', textAlign: 'center', lineHeight: 1.6 }}>
           💡 <b>Leve</b> = melhor performance (recomendado para placas integradas)<br />
+          🚀 <b>WebGPU</b> é experimental: requer Chrome/Edge recentes. Efeitos com shaders GLSL
+          (água, nuvens, névoa volumétrica, partículas e grama) ficam desativados nesse modo.<br />
           ⚠️ Mudanças surtem efeito ao iniciar novo jogo ou recarregar a página
         </p>
       </div>

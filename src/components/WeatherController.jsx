@@ -144,6 +144,8 @@ const isLightningRef = useRef(false);
   const enableDayNight = graphicsSettings?.dayNightCycle !== false;
   const enableShadows = graphicsSettings?.shadows !== false;
   const enableWeatherFx = graphicsSettings?.weatherEffects !== false;
+  const effectiveRendererMode = useGameStore((state) => state.effectiveRendererMode);
+  const isWebGPU = effectiveRendererMode === 'webgpu';
 
   // 🔥 Pega a altura do chão num ponto (raycast no mundo) — para os raios
   //    atingirem o terreno em lugares aleatórios.
@@ -472,14 +474,17 @@ const nightColor = useRef(new THREE.Color(0x1a2a6a));
       ))}
       <ambientLight ref={ambientRef} intensity={0.52} />
       <hemisphereLight ref={hemisphereLightRef} intensity={0.42} color={0x88aaff} groundColor={0x553322} />
-<VolumetricFog
-        density={weather.fogDensity}
-        color={weather.fogColor}
-        height={weather.fogHeight}
-        noiseScale={2.5}
-        enabled={true}
-      />
-      {weather.particles && (
+      {/* Névoa volumétrica e partículas usam shaders GLSL — incompatíveis com WebGPU */}
+      {!isWebGPU && (
+        <VolumetricFog
+          density={weather.fogDensity}
+          color={weather.fogColor}
+          height={weather.fogHeight}
+          noiseScale={2.5}
+          enabled={true}
+        />
+      )}
+      {!isWebGPU && weather.particles && (
         <ParticleSystem
           type={weather.particles}
           intensity={weather.particleIntensity}

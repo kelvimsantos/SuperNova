@@ -418,6 +418,12 @@ const useGameStore = create((set, get) => ({
     return { graphicsSettings: next };
   }),
 
+  // 🔥 BACKEND DE RENDERIZAÇÃO EFETIVO ('webgl' | 'webgpu')
+  //    Definido pelo App após validar o suporte; componentes de efeito usam
+  //    isso para não rodar shaders GLSL incompatíveis com o WebGPU.
+  effectiveRendererMode: 'webgl',
+  setEffectiveRendererMode: (mode) => set({ effectiveRendererMode: mode }),
+
 // 🔥 SISTEMA DE LUZ (objetos cacheados para evitar new a cada frame)
   _lightDirCache: new THREE.Vector3(0.5, 0.8, 0.3),
   _lightIntensityCache: 1.0,

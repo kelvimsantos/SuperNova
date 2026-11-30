@@ -9,6 +9,10 @@ export default defineConfig({
     https: true,
     port: 5173,
   },
+  // three/webgpu usa top-level await (capabilities/WebGPU.js), que exige esnext.
+  build: {
+    target: 'esnext',
+  },
   optimizeDeps: {
     include: [
       'three',
@@ -17,6 +21,9 @@ export default defineConfig({
       '@react-three/rapier'   // <-- adicionado
     ],
     exclude: ['@react-three/xr'],
+    esbuildOptions: {
+      target: 'esnext',
+    },
   },
 });
 

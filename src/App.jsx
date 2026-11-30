@@ -1,6 +1,5 @@
 // src/App.jsx
 import { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { Canvas } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { OrbitControls } from '@react-three/drei';
 import { MenuScreen } from './components/MenuScreen';
@@ -8,6 +7,9 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { useSaveSystem } from './hooks/useSaveSystem';
 import useGameStore from './hooks/useGameStore';
 import ErrorBoundary from './components/ErrorBoundary';
+import { CanvasWithRenderer } from './components/rendering/CanvasWithRenderer';
+import { RENDERER_MODES } from './components/rendering/RendererMode';
+import { useRendererMode } from './hooks/useRendererMode';
 
 const ARScene = lazy(() => import('./components/ARScene'));
 
@@ -63,10 +65,28 @@ function App() {
   const followMode = useGameStore((state) => state.followMode);
   const setCurrentScene = useGameStore((state) => state.setCurrentScene);
   const setPlayerPosition = useGameStore((state) => state.setPlayerPosition);
+  const setEffectiveRendererMode = useGameStore((state) => state.setEffectiveRendererMode);
   const { hasSave, loadGameData, applySaveToGame } = useSaveSystem();
   const controlsRef = useRef(null);
 
+  const {
+    status: rendererStatus,
+    effective: rendererMode,
+    ctor: webgpuCtor,
+    reason: rendererReason,
+  } = useRendererMode();
+
   useSkillHotkeys();
+
+  useEffect(() => {
+    setEffectiveRendererMode(rendererMode);
+  }, [rendererMode, setEffectiveRendererMode]);
+
+  useEffect(() => {
+    if (rendererStatus === 'ready' && rendererReason) {
+      console.warn('⚠️ WebGPU não pôde ser ativado, usando WebGL:', rendererReason);
+    }
+  }, [rendererStatus, rendererReason]);
 
   useEffect(() => {
     if (!userId) {
@@ -182,6 +202,16 @@ function App() {
     );
   }
 
+  if (rendererStatus !== 'ready') {
+    return (
+      <LoadingScreen
+        progress={100}
+        loadingMessage="Verificando WebGPU..."
+        tip="Detectando o melhor backend de renderização"
+      />
+    );
+  }
+
   return (
     <Suspense fallback={
       <LoadingScreen 
@@ -211,7 +241,10 @@ function App() {
       <JoystickOverlay />
 
       <ErrorBoundary>
-        <Canvas
+        <CanvasWithRenderer
+          key={rendererMode}
+          rendererMode={rendererMode}
+          webgpuCtor={webgpuCtor}
           shadows
           dpr={[1, Math.min(window.devicePixelRatio || 1, 1.5)]}
           camera={{ position: [5, 5, 12], fov: 60, far: 35, near: 0.5 }}
@@ -223,7 +256,7 @@ function App() {
             left: 0,
             zIndex: 1,
           }}
-          gl={{
+          glOptions={{
             powerPreference: 'low-power',
             antialias: false,
             failIfMajorPerformanceCaveat: false,
@@ -257,8 +290,11 @@ function App() {
             dampingFactor={0.05}
           />
           <DynamicFogController />
-          <RadialFarFade innerRadius={0.60} softness={0.35} maxOpacity={0.90} />
-        </Canvas>
+          {/* RadialFarFade usa ShaderMaterial (GLSL) — incompatível com WebGPU */}
+          {rendererMode !== RENDERER_MODES.WEBGPU && (
+            <RadialFarFade innerRadius={0.60} softness={0.35} maxOpacity={0.90} />
+          )}
+        </CanvasWithRenderer>
       </ErrorBoundary>
 
       {/* 🔥 FPS mínimo e seguro: DOM puro FORA do Canvas (não toca no GL/título) */}

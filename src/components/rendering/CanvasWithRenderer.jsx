@@ -1,53 +1,99 @@
+import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { getEffectiveRendererMode } from './RendererMode';
 import * as THREE from 'three';
+import { RENDERER_MODES } from './RendererMode';
 
-// Importação WebGPU do three (quando disponível).
-// Observação: dependendo da versão/entrypoints do seu `three`, este import pode falhar.
-// Nesse caso, o código faz fallback automático para WebGLRenderer.
-let WebGPURenderer;
-try {
-  // eslint-disable-next-line import/no-unresolved
-  // @ts-ignore
-  WebGPURenderer = (await import('three/webgpu')).WebGPURenderer;
-} catch {
-  WebGPURenderer = null;
-}
+const FALLBACK_FLAG = 'webgpuFallbackAttempted';
 
-const createRenderer = async (mode) => {
-  // Sempre tenta WebGPU quando solicitado e quando existe suporte (e módulo carregável)
-  if (mode === 'webgpu' && WebGPURenderer) {
+const persistWebGLFallback = () => {
+  try {
+    const settings = JSON.parse(localStorage.getItem('graphicsSettings') || '{}');
+    settings.rendererMode = RENDERER_MODES.WEBGL;
+    localStorage.setItem('graphicsSettings', JSON.stringify(settings));
+  } catch {
+    // sem storage: apenas segue
+  }
+};
+
+const createRenderer = (mode, WebGPURenderer, canvas, glOptions) => {
+  if (mode === RENDERER_MODES.WEBGPU && WebGPURenderer) {
     try {
-      const renderer = new WebGPURenderer({ antialias: true });
-      // conforme sua exigência: init assíncrono
-      if (typeof renderer.init === 'function') {
-        await renderer.init();
-      }
+      const renderer = new WebGPURenderer({
+        canvas,
+        antialias: !!glOptions?.antialias,
+        powerPreference: glOptions?.powerPreference || 'high-performance',
+      });
+
+      // O R3F chama render() de forma síncrona, mas o backend WebGPU só fica
+      // pronto depois de init(). Ignoramos os frames até lá.
+      renderer.__ready = false;
+      const originalRender = renderer.render.bind(renderer);
+      renderer.render = (scene, camera) => {
+        if (renderer.__ready) originalRender(scene, camera);
+      };
+
+      renderer
+        .init()
+        .then(() => {
+          renderer.__ready = true;
+          console.info('✅ Renderer WebGPU ativo');
+          window.dispatchEvent(
+            new CustomEvent('renderer-mode-applied', { detail: { mode: RENDERER_MODES.WEBGPU } })
+          );
+        })
+        .catch((error) => {
+          console.error('❌ WebGPU falhou ao iniciar:', error);
+          persistWebGLFallback();
+          let alreadyTried = false;
+          try {
+            alreadyTried = sessionStorage.getItem(FALLBACK_FLAG) === '1';
+            sessionStorage.setItem(FALLBACK_FLAG, '1');
+          } catch {
+            // sem storage: evita loop apenas em memória
+          }
+          if (!alreadyTried) {
+            window.location.reload();
+            return;
+          }
+          window.dispatchEvent(
+            new CustomEvent('renderer-mode-failed', {
+              detail: { mode: RENDERER_MODES.WEBGL, error: String(error) },
+            })
+          );
+        });
+
       return renderer;
-    } catch (e) {
-      console.warn('WebGPU falhou, fazendo fallback para WebGL:', e);
+    } catch (error) {
+      console.warn('WebGPU indisponível, usando WebGL:', error);
+      persistWebGLFallback();
     }
   }
 
-  const glRenderer = new THREE.WebGLRenderer({ antialias: true });
-  return glRenderer;
+  const renderer = new THREE.WebGLRenderer({ canvas, ...glOptions });
+  console.info('✅ Renderer WebGL ativo');
+  return renderer;
 };
 
-export const CanvasWithRenderer = ({ children, ...canvasProps }) => {
-  const effective = getEffectiveRendererMode();
+/**
+ * Canvas do R3F que escolhe o backend conforme o modo pedido.
+ * - 'webgl'  → THREE.WebGLRenderer (padrão, compatível)
+ * - 'webgpu' → THREE.WebGPURenderer (experimental, com fallback automático)
+ */
+export const CanvasWithRenderer = ({
+  children,
+  rendererMode = RENDERER_MODES.WEBGL,
+  webgpuCtor,
+  glOptions,
+  ...canvasProps
+}) => {
+  const gl = useMemo(
+    () => (canvas) => createRenderer(rendererMode, webgpuCtor, canvas, glOptions),
+    [rendererMode, webgpuCtor, glOptions]
+  );
 
   return (
-    <Canvas
-      {...canvasProps}
-      // R3F: permite passar uma função async para criar o renderer.
-      // Se o modo for webgpu e der tudo certo, renderiza em WebGPU.
-      // Senão, volta para WebGL automaticamente.
-      // @ts-ignore - suporte a renderers customizados depende da versão do @react-three/fiber.
-      createRenderer={() => createRenderer(effective)}
-    >
+    <Canvas {...canvasProps} gl={gl}>
       {children}
     </Canvas>
   );
 };
-
-

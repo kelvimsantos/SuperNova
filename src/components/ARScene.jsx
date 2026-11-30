@@ -73,6 +73,8 @@ const ARScene = ({ userId, avatarConfig, loadingAvatar }) => {
   const [isLoading, setIsLoading] = useState(true);
   const enableShadows = useGameStore((s) => s.graphicsSettings)?.shadows !== false;
   const enableGrass = useGameStore((s) => s.graphicsSettings)?.grass !== false;
+  const effectiveRendererMode = useGameStore((s) => s.effectiveRendererMode);
+  const isWebGPU = effectiveRendererMode === 'webgpu';
 
   // 🔥 CORREÇÃO CRÍTICA: worldGroupRef agora é setado via REF CALLBACK.
   //    Antes era um useEffect que rodava NA MONTAGEM (isLoading=true), quando
@@ -280,7 +282,8 @@ const ARScene = ({ userId, avatarConfig, loadingAvatar }) => {
         {sceneData?.portals?.map(portal => (
           <Portal key={portal.id} data={portal} />
         ))}
-        {enableGrass && grassData && heightmap && (
+        {/* Grama usa ShaderMaterial (GLSL) — incompatível com WebGPU */}
+        {!isWebGPU && enableGrass && grassData && heightmap && (
           <GameGrass
             instances={grassData}
             heightmap={heightmap}
@@ -291,7 +294,7 @@ const ARScene = ({ userId, avatarConfig, loadingAvatar }) => {
         {fluffyData && (
           <>
             <FluffyEnvironment config={fluffyData} />
-            {enableGrass && fluffyData.showFluffyGrass && heightmap && (
+            {!isWebGPU && enableGrass && fluffyData.showFluffyGrass && heightmap && (
               <FluffyGrass
                 config={fluffyData}
                 instances={fluffyData.fluffyGrassInstances}
@@ -305,7 +308,8 @@ const ARScene = ({ userId, avatarConfig, loadingAvatar }) => {
             )}
           </>
         )}
-        {sceneData?.water?.map(water => (
+        {/* Água usa shaders GLSL — incompatível com WebGPU */}
+        {!isWebGPU && sceneData?.water?.map(water => (
           <WaterExperience key={water.id} obj={water} />
         ))}
 
@@ -345,7 +349,7 @@ const ARScene = ({ userId, avatarConfig, loadingAvatar }) => {
       <ArrowProjectile />
       <CombatController />
 
-{cloud.enabled && (
+{!isWebGPU && cloud.enabled && (
         <VolumetricClouds
           density={cloud.density*0.5}
           tiling={cloud.tiling}
@@ -396,6 +400,9 @@ scale={cloud.scale * 0.25}
           </span>
           <span>{weatherNames[currentWeather] || '☀️ Claro'} - {currentScene}</span>
           {cloud.enabled && <span style={{ color: '#88ff88', marginLeft: 8 }}>☁️</span>}
+          <span style={{ color: isWebGPU ? '#66ccff' : '#aaaaaa', marginLeft: 8 }}>
+            {isWebGPU ? 'WebGPU' : 'WebGL'}
+          </span>
         </div>
       </Html>
     </WeatherController>
